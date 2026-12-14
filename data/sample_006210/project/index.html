@@ -1,0 +1,130 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><title>MAZE — Carve and Solve</title>
+<style>html,body{margin:0;padding:0;background:#070a12;overflow:hidden}canvas{display:block;width:1920px;height:1080px}</style>
+</head><body><canvas id="c" width="1920" height="1080"></canvas><script>
+/* sample_006210 — Recursively carved maze revealed then solved by breadth-first search with animated route, four acts / deterministic frame seek, window.seekTo(t) */
+
+const c=document.getElementById('c'),x=c.getContext('2d');
+const W=1920,H=1080,TAU=Math.PI*2;
+const clamp01=t=>t<0?0:(t>1?1:t);
+const seg=(u,a,b)=>clamp01((u-a)/(b-a));
+const easeOut=t=>1-Math.pow(1-t,3);
+const easeIn=t=>t*t*t;
+const easeInOut=t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;
+const lerp=(a,b,t)=>a+(b-a)*t;
+function rnd(i,s){const v=Math.sin((i+1)*127.1+(s||0)*311.7)*43758.5453;return v-Math.floor(v);}
+function fill(bg){x.fillStyle=bg;x.fillRect(0,0,W,H);}
+function disc(px,py,r,col,a){x.save();x.globalAlpha=a===undefined?1:a;x.fillStyle=col;x.beginPath();x.arc(px,py,Math.max(0,r),0,TAU);x.fill();x.restore();}
+function ring(px,py,r,col,w,a,arc){x.save();x.globalAlpha=a===undefined?1:a;x.strokeStyle=col;x.lineWidth=w||2;x.beginPath();x.arc(px,py,Math.max(0,r),0,arc||TAU);x.stroke();x.restore();}
+function rect(px,py,w,h,col,a){x.save();x.globalAlpha=a===undefined?1:a;x.fillStyle=col;x.fillRect(px,py,w,h);x.restore();}
+function line(x1,y1,x2,y2,col,w,a){x.save();x.globalAlpha=a===undefined?1:a;x.strokeStyle=col;x.lineWidth=w||2;x.beginPath();x.moveTo(x1,y1);x.lineTo(x2,y2);x.stroke();x.restore();}
+function txt(s,px,py,size,col,a,align,weight){x.save();x.globalAlpha=a===undefined?1:a;x.fillStyle=col;x.font=(weight||700)+' '+size+'px "Arial Black","Microsoft YaHei",sans-serif';x.textAlign=align||'left';x.textBaseline='middle';x.fillText(s,px,py);x.restore();}
+function glow(px,py,r,col,a){const g=x.createRadialGradient(px,py,0,px,py,r);g.addColorStop(0,col);g.addColorStop(1,'rgba(0,0,0,0)');x.save();x.globalAlpha=a===undefined?1:a;x.fillStyle=g;x.beginPath();x.arc(px,py,r,0,TAU);x.fill();x.restore();}
+function trail(pts,col,w,a){if(pts.length<2)return;x.save();x.globalAlpha=a===undefined?1:a;x.strokeStyle=col;x.lineWidth=w||2;x.lineJoin='round';x.lineCap='round';x.beginPath();x.moveTo(pts[0][0],pts[0][1]);for(let i=1;i<pts.length;i++)x.lineTo(pts[i][0],pts[i][1]);x.stroke();x.restore();}
+function bez(p0,p1,p2,p3,t){const mt=1-t;return [mt*mt*mt*p0[0]+3*mt*mt*t*p1[0]+3*mt*t*t*p2[0]+t*t*t*p3[0],mt*mt*mt*p0[1]+3*mt*mt*t*p1[1]+3*mt*t*t*p2[1]+t*t*t*p3[1]];}
+function chapterLabel(name,idx,total){
+  const y=1010;
+  rect(90,y-18,4,34,'#fff',.5);
+  txt(name,110,y,26,'#fff',.8,'left',600);
+  for(let i=0;i<total;i++) disc(1560+i*36,y,i===idx?'#fff':'#fff',i===idx?.95:.25,7);
+}
+
+function hx(h){h=h.replace('#','');if(h.length===3)h=h.split('').map(c=>c+c).join('');return [parseInt(h.slice(0,2),16),parseInt(h.slice(2,4),16),parseInt(h.slice(4,6),16)];}
+function mixCol(a,b,t){const A=hx(a),B=hx(b);return 'rgb('+Math.round(lerp(A[0],B[0],t))+','+Math.round(lerp(A[1],B[1],t))+','+Math.round(lerp(A[2],B[2],t))+')';}
+function polyFill(pts,col,a){if(pts.length<3)return;x.save();x.globalAlpha=a===undefined?1:a;x.fillStyle=col;x.beginPath();x.moveTo(pts[0][0],pts[0][1]);for(let i=1;i<pts.length;i++)x.lineTo(pts[i][0],pts[i][1]);x.closePath();x.fill();x.restore();}
+function polyStroke(pts,col,w,a){if(pts.length<2)return;x.save();x.globalAlpha=a===undefined?1:a;x.strokeStyle=col;x.lineWidth=w||2;x.lineJoin='round';x.beginPath();x.moveTo(pts[0][0],pts[0][1]);for(let i=1;i<pts.length;i++)x.lineTo(pts[i][0],pts[i][1]);x.closePath();x.stroke();x.restore();}
+function ngon(cx,cy,r,n,rot){const p=[];for(let i=0;i<n;i++){const a=(rot||0)+i/n*TAU;p.push([cx+Math.cos(a)*r,cy+Math.sin(a)*r]);}return p;}
+function smoothNoise(x0,y0){let v=Math.sin(x0*1.7+y0*2.3)*0.5+Math.sin(x0*3.1-y0*1.3)*0.3+Math.sin(x0*0.7+y0*4.1)*0.2;return v;}
+function label(title,alpha){txt(title,100,110,50,'#eaf4ff',alpha,'left',900);}
+
+
+const D=60, COLS=24, ROWS=13, CS=68;
+const OX=(W-COLS*CS)/2, OY=(H-ROWS*CS)/2;
+const WALLS=[]; // [x1,y1,x2,y2] in cell grid coords
+const SEEN={};
+function key(a,b){return a<b?a+'_'+b:b+'_'+a;}
+function buildMaze(){
+  const visited=new Set(), stack=[[0,0]]; visited.add('0,0');
+  while(stack.length){
+    const [c,r]=stack[stack.length-1];
+    const nb=[];
+    if(c>0&&!visited.has((c-1)+','+r)) nb.push([c-1,r]);
+    if(c<COLS-1&&!visited.has((c+1)+','+r)) nb.push([c+1,r]);
+    if(r>0&&!visited.has(c+','+(r-1))) nb.push([c,r-1]);
+    if(r<ROWS-1&&!visited.has(c+','+(r+1))) nb.push([c,r+1]);
+    if(!nb.length){stack.pop();continue;}
+    const [nc,nr]=nb[Math.floor(rnd(stack.length*31+c*7+r*13,99)*nb.length)];
+    WALLS.push([c+0.5,r+0.5,nc+0.5,nr+0.5]);
+    SEEN[key(c+','+r,nc+','+nr)]=true;
+    visited.add(nc+','+nr);stack.push([nc,nr]);
+  }
+}
+buildMaze();
+function path(){
+  const prev={},q=[[0,0]],vis=new Set(['0,0']);
+  while(q.length){
+    const [c,r]=q.shift();
+    if(c===COLS-1&&r===ROWS-1)break;
+    for(const [dc,dr] of [[1,0],[-1,0],[0,1],[0,-1]]){
+      const nc=c+dc,nr=r+dr,k=nc+','+nr;
+      if(nc<0||nr<0||nc>=COLS||nr>=ROWS||vis.has(k))continue;
+      if(!SEEN[key(c+','+r,k)])continue;
+      vis.add(k);prev[k]=[c,r];q.push([nc,nr]);
+    }
+  }
+  const p=[],k=(COLS-1)+','+(ROWS-1);
+  if(!(k in prev)&&k!=='0,0')return p;
+  let cur=[COLS-1,ROWS-1];
+  while(cur){p.push([cur[0]+0.5,cur[1]+0.5]);cur=prev[cur[0]+','+cur[1]];}
+  return p.reverse();
+}
+const PATH=path();
+function draw(t){
+  const u=clamp01(t/D);
+  fill('#070a12');
+  const st=Math.min(3,Math.floor(u*4)),su=(u*4)%1;
+  const COLS4=['#22d3ee','#a78bfa','#34d399','#f472b6'],col=COLS4[st];
+  const fade=0.6+0.4*Math.min(seg(su,0,0.05),seg(1-su,0,0.05));
+  const ap=seg(u,0,0.04)*fade;
+  glow(W/2,H/2,720,'#12243a',0.3*ap);
+  rect(OX-10,OY-10,COLS*CS+20,ROWS*CS+20,'#0d1624',ap*0.95);
+  // 迷宫墙：边
+  for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){
+    const px=OX+c*CS,py=OY+r*CS;
+    const grow=seg(u,0,0.25+(c+r)/COLS*0.18);
+    if(!SEEN[key(c+','+r,(c+1)+','+r)]&&c<COLS-1) line(px+CS,py,px+CS,py+CS,'#4b6390',2.4,ap*grow*0.8);
+    if(!SEEN[key(c+','+r,c+','+(r+1))]&&r<ROWS-1) line(px,py+CS,px+CS,py+CS,'#4b6390',2.4,ap*grow*0.8);
+  }
+  line(OX,OY,OX+COLS*CS,OY,'#4b6390',2.4,ap);
+  line(OX,OY+ROWS*CS,OX+COLS*CS,OY+ROWS*CS,'#4b6390',2.4,ap);
+  line(OX,OY,OX,OY+ROWS*CS,'#4b6390',2.4,ap);
+  line(OX+COLS*CS,OY,OX+COLS*CS,OY+ROWS*CS,'#4b6390',2.4,ap);
+  // 生成阶段：沿雕刻顺序的移动光点
+  if(u<0.46){
+    const gi=Math.floor(seg(u,0.02,0.44)*WALLS.length);
+    if(gi>0&&gi<WALLS.length){
+      const w=WALLS[gi-1];
+      const gx=OX+w[2]*CS, gy=OY+w[3]*CS;
+      glow(gx,gy,60,'#22d3ee',0.6*ap);disc(gx,gy,7,'#a5f3fc',ap);
+      const trailN=Math.min(24,gi), pts=[];
+      for(let k=trailN;k>0;k--){const ww=WALLS[gi-k];pts.push([OX+ww[2]*CS,OY+ww[3]*CS]);}
+      trail(pts,'#22d3ee',3,ap*0.5);
+    }
+  }
+  // 求解路径：第三幕起逐步展开
+  const pp=seg(u,0.46,0.86), n=Math.max(1,Math.floor(pp*PATH.length));
+  if(n>1){
+    const pts=PATH.slice(0,n).map(p=>[OX+p[0]*CS,OY+p[1]*CS]);
+    trail(pts,col,5,ap*0.92);
+    const head=pts[pts.length-1];
+    glow(head[0],head[1],40,col,0.6*ap);disc(head[0],head[1],8,'#ffffff',ap);
+  }
+  disc(OX+CS/2,OY+CS/2,10,'#4ade80',ap);
+  if(u>0.84)disc(OX+(COLS-0.5)*CS,OY+(ROWS-0.5)*CS,10,'#f87171',ap*seg(u,0.84,0.9));
+  const names=['GENERATE','CARVE / PASSAGES','SOLVE / BFS','ROUTE / REVEAL'];
+  label('MAZE · '+names[st],ap);
+  txt('MAZE  /  RECURSIVE CARVE AND BREADTH-FIRST SOLVE',104,168,22,'#93b6d8',ap*0.9,'left',500);
+  for(let i=0;i<4;i++) disc(1840,300+i*54,i===st?8:5,i<=st?col:'#345',i<=st?0.95:0.4);
+}
+
+window.seekTo=draw;draw(0);
+</script></body></html>

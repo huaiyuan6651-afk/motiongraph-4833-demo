@@ -1,0 +1,14 @@
+=== 交付质检 4833 ===
+时间: 2026-12-14 09:52:34
+sample_006201  PASS h264  1920x1080 24/1 yuv420p 12.00s frames=288 decode=OK bad=-
+sample_006202  PASS h264  1920x1080 24/1 yuv420p 12.00s frames=288 decode=OK bad=-
+sample_006203  PASS h264  1920x1080 24/1 yuv420p 12.00s frames=288 decode=OK bad=-
+sample_006204  PASS h264  1920x1080 24/1 yuv420p 12.00s frames=288 decode=OK bad=-
+sample_006205  PASS h264  1920x1080 24/1 yuv420p 30.00s frames=720 decode=OK bad=-
+sample_006206  PASS h264  1920x1080 24/1 yuv420p 30.00s frames=720 decode=OK bad=-
+sample_006207  PASS h264  1920x1080 24/1 yuv420p 30.00s frames=720 decode=OK bad=-
+sample_006208  PASS h264  1920x1080 24/1 yuv420p 60.00s frames=1440 decode=OK bad=-
+sample_006209  PASS h264  1920x1080 24/1 yuv420p 60.00s frames=1440 decode=OK bad=-
+sample_006210  PASS h264  1920x1080 24/1 yuv420p 60.00s frames=1440 decode=OK bad=-
+
+ALL_OK = True
